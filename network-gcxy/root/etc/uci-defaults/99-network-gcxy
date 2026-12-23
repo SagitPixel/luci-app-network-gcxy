@@ -1,0 +1,8 @@
+#!/bin/sh
+# Refresh legacy LuCI menu caches after upgrading from v1.
+rm -f /tmp/luci-indexcache /tmp/luci-indexcache.*
+rm -f /tmp/luci-modulecache/*
+if [ -z "$IPKG_INSTROOT" ] && [ -x /etc/init.d/rpcd ]; then
+	/etc/init.d/rpcd reload
+fi
+exit 0

@@ -1,0 +1,63 @@
+#!/bin/sh
+
+. /usr/share/libubox/jshn.sh
+SCRIPT=/usr/bin/network-gcxy.sh
+mkdir -p /var/lock
+
+case "$1" in
+	list)
+		echo '{"status":{},"force":{},"test":{},"reconnect":{},"clear":{}}'
+		;;
+	call)
+		json_init
+		case "$2" in
+			status)
+				service=$(ubus call service list '{"name":"network-gcxy"}' 2>/dev/null)
+				running=$(printf '%s' "$service" | jsonfilter -e '@["network-gcxy"].instances.*.running' 2>/dev/null)
+				enabled=$(uci -q get network-gcxy.main.enabled)
+				[ "$running" = true ] && json_add_boolean running 1 || json_add_boolean running 0
+				[ "$enabled" = 1 ] && json_add_boolean enabled 1 || json_add_boolean enabled 0
+				json_add_string status "$(cat /tmp/net_gcxy_status 2>/dev/null)"
+				json_add_string action "$(cat /tmp/net_gcxy_action 2>/dev/null)"
+				json_add_string log "$(tail -n 100 /var/log/network_gcxy.log 2>/dev/null)"
+				;;
+			force|test|reconnect)
+				# Return without holding the RPC transport open during network operations.
+				if [ "$2" = force ]; then
+					phone=$(uci -q get network-gcxy.main.phone)
+					case "$phone" in
+						''|*[!0-9]*) json_add_boolean ok 0; json_add_string message "请先保存有效手机号"; json_dump; exit 0 ;;
+					esac
+					[ "${#phone}" -eq 11 ] || {
+						json_add_boolean ok 0
+						json_add_string message "请先保存有效手机号"
+						json_dump
+						exit 0
+					}
+				fi
+				exec 9>/var/lock/network-gcxy.lock
+				if flock -n 9; then
+					"$SCRIPT" run-locked "$2" </dev/null >/dev/null 2>&1 &
+					exec 9>&-
+					json_add_boolean ok 1
+					json_add_string message "操作已提交，请查看运行状态和日志。"
+				else
+					json_add_boolean ok 0
+					json_add_string message "已有网络操作正在执行，请稍后重试。"
+				fi
+				;;
+			clear)
+				if "$SCRIPT" clear; then
+					json_add_boolean ok 1
+					json_add_string message "日志已清理"
+				else
+					json_add_boolean ok 0
+					json_add_string message "无法清理日志"
+				fi
+				;;
+			*) exit 1 ;;
+		esac
+		json_dump
+		;;
+	*) exit 1 ;;
+esac

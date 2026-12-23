@@ -1,0 +1,28 @@
+{
+	"luci-app-network-gcxy": {
+		"description": "Campus network settings and authentication",
+		"read": {
+			"uci": [
+				"network-gcxy"
+			],
+			"ubus": {
+				"luci.network-gcxy": [
+					"status"
+				]
+			}
+		},
+		"write": {
+			"uci": [
+				"network-gcxy"
+			],
+			"ubus": {
+				"luci.network-gcxy": [
+					"force",
+					"test",
+					"reconnect",
+					"clear"
+				]
+			}
+		}
+	}
+}
