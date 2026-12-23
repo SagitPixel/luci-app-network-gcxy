@@ -1,0 +1,89 @@
+name: Build OpenWrt packages
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - release: '24.10'
+            sdk: x86_64-24.10.5
+            extension: ipk
+          - release: '25.12'
+            sdk: x86_64-25.12.0
+            extension: apk
+    name: OpenWrt ${{ matrix.release }} (${{ matrix.extension }})
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check source syntax
+        run: |
+          node --check network-gcxy/htdocs/luci-static/resources/view/network-gcxy.js
+          python3 -c "import json, pathlib; [json.loads(p.read_text()) for p in pathlib.Path('network-gcxy/root/usr/share').rglob('*.json')]"
+          sh -n network-gcxy/root/etc/init.d/network-gcxy
+          sh -n network-gcxy/root/etc/uci-defaults/99-network-gcxy
+          sh -n network-gcxy/root/usr/bin/network-gcxy.sh
+          sh -n network-gcxy/root/usr/libexec/rpcd/luci.network-gcxy
+
+      - name: Build package using OpenWrt SDK
+        uses: openwrt/gh-action-sdk@f5813d30eeef3534b58ac7e79c5d8842b6035434
+        env:
+          ARCH: ${{ matrix.sdk }}
+          PACKAGES: network-gcxy
+          V: s
+
+      - name: Collect package
+        env:
+          EXTENSION: ${{ matrix.extension }}
+        run: |
+          mkdir -p dist
+          mapfile -t packages < <(find bin/packages -type f -name "network-gcxy*.$EXTENSION")
+          test "${#packages[@]}" -eq 1
+          cp "${packages[0]}" dist/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openwrt-${{ matrix.release }}-${{ matrix.extension }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify tag matches package version
+        run: |
+          version=$(sed -n 's/^PKG_VERSION:=//p' network-gcxy/Makefile)
+          test "$GITHUB_REF_NAME" = "v$version"
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create or update release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (
+            cd dist
+            sha256sum *.ipk *.apk > SHA256SUMS
+          )
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes
+          fi
