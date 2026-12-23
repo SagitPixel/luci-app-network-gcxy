@@ -70,4 +70,4 @@ GitHub Actions 在 PR、main 分支更新及手动触发时分别使用 24.10 �
 - 核心认证逻辑参考 [xiananrain/gcxy](https://github.com/xiananrain/gcxy)。
 - 原项目开发由 Google Gemini 辅助。
 
-[MIT License](LICENSE)
+[GNU GPL v3](LICENSE)
